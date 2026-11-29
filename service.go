@@ -536,19 +536,25 @@ func (s *Service) MyVotes(ctx context.Context, user, cursor string, limit int) (
 		if v.NextCursor != "" && (len(v.Items) == 0 || seen[v.NextCursor]) {
 			return Votes{}, ErrUnavailable
 		}
+		targets := make([]Target, 0, len(v.Items))
+		seenTargets := make(map[Target]bool, len(v.Items))
 		for _, vote := range v.Items {
 			scanned++
 			if vote.Target.Source != "reviews" || vote.Target.Kind != "review" || !validTarget(vote.Target) || (vote.Choice != "up" && vote.Choice != "down") {
 				return Votes{}, upstreamError(ctx)
 			}
-			d, ok, e := s.sources.Current(ctx, user, vote.Target)
-			if e != nil {
-				category = "upstream_unavailable"
-				return Votes{}, upstreamError(ctx)
+			if !seenTargets[vote.Target] {
+				targets = append(targets, vote.Target)
+				seenTargets[vote.Target] = true
 			}
-			if ok && (d.Target != vote.Target || Validate(d) != nil) {
-				return Votes{}, ErrUnavailable
-			}
+		}
+		current, e := s.currentTargets(ctx, user, targets, false)
+		if e != nil {
+			category = "upstream_unavailable"
+			return Votes{}, e
+		}
+		for _, vote := range v.Items {
+			d, ok := current[vote.Target]
 			if ok && d.Visible {
 				out.Items = append(out.Items, Vote{
 					Target:   vote.Target,

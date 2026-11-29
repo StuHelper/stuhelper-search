@@ -182,11 +182,14 @@ func (s *Service) rankedTargets(ctx context.Context, user, kind string) ([]Targe
 	return targets, nil
 }
 
-func (s *Service) currentRanked(ctx context.Context, user string, targets []Target) (map[Target]Document, error) {
+func (s *Service) currentTargets(ctx context.Context, user string, targets []Target, skipDisabled bool) (map[Target]Document, error) {
 	out := make(map[Target]Document, len(targets))
+	if len(targets) == 0 {
+		return out, nil
+	}
 	if batch, ok := s.sources.(BatchCurrentSource); ok {
 		docs, e := batch.CurrentBatch(ctx, user, targets[0].Source, targets)
-		if errors.Is(e, ErrSourceDisabled) {
+		if skipDisabled && errors.Is(e, ErrSourceDisabled) {
 			return out, nil
 		}
 		if e != nil {
@@ -207,7 +210,7 @@ func (s *Service) currentRanked(ctx context.Context, user string, targets []Targ
 	}
 	for _, t := range targets {
 		d, ok, e := s.sources.Current(ctx, user, t)
-		if errors.Is(e, ErrSourceDisabled) {
+		if skipDisabled && errors.Is(e, ErrSourceDisabled) {
 			continue
 		}
 		if e != nil {
@@ -276,7 +279,7 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 	for offset < len(targets) && len(out.Items) < p.Limit {
 		stop := min(len(targets), offset+p.Limit-len(out.Items))
 		chunk := targets[offset:stop]
-		docs, e := s.currentRanked(ctx, user, chunk)
+		docs, e := s.currentTargets(ctx, user, chunk, true)
 		if e != nil {
 			return out, e
 		}
