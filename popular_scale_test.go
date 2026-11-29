@@ -307,3 +307,30 @@ func TestPopularFixedSnapshotRenewalExpiryAndRevocation(t *testing.T) {
 		t.Fatalf("expired snapshot: %v", err)
 	}
 }
+
+func TestVotePageBatchesCurrentReviews(t *testing.T) {
+	_, repo, src, _ := setup(t)
+	bs := &batchCountingSource{countingSource: &countingSource{source: src}}
+	svc, err := s.New(repo, bs, s.Config{QueryTimeout: 5 * time.Second, HeatWindow: 7 * 24 * time.Hour, HeatWeights: [4]float64{1, 2, 3, 4}, MinimumHeatSamples: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"third", "first", "second"} {
+		d := doc("reviews", "review", id)
+		d.Visible = id != "first"
+		d.CourseID = "course"
+		src.docs[d.Target] = d
+		src.votes["u"] = append(src.votes["u"], s.Vote{Target: d.Target, Choice: "up"})
+	}
+	page, err := svc.MyVotes(t.Context(), "u", "", 3)
+	if err != nil || len(page.Items) != 2 || page.Items[0].Target.ID != "third" || page.Items[1].Target.ID != "second" {
+		t.Fatalf("vote order and visibility: %#v %v", page, err)
+	}
+	if bs.batchCurrentCalls != 1 || bs.currentCalls != 0 {
+		t.Fatalf("batch=%d single=%d", bs.batchCurrentCalls, bs.currentCalls)
+	}
+	bs.injectBadTarget = true
+	if _, err = svc.MyVotes(t.Context(), "u", "", 3); !errors.Is(err, s.ErrUnavailable) {
+		t.Fatalf("unsolicited review returned %v", err)
+	}
+}
