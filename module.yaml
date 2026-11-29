@@ -46,6 +46,7 @@ scenario_tests:
     - httpapi_contract_test.go#TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed
     - httpapi_contract_test.go#TestAuthenticatedDenialIsDeclaredAndDecodedOnAllRoutes
     - filter_summary_test.go#TestMyVotesSummaryFieldsAndBoundedPageFill
+    - popular_scale_test.go#TestVotePageBatchesCurrentReviews
   DS-05:
     - activity_window_test.go#TestPopularBeijingCalendarWindow
     - popular_cursor_test.go#TestPopularLegacyUTCCursorExpires
