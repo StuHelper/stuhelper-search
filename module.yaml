@@ -40,6 +40,7 @@ scenario_tests:
     - index_collation_cursor_test.go#TestRelevanceCursorUsesPostgreSQLOrder
     - error_window_test.go#TestErrorCodeEnumRetryAfterAndPopularWindowDays
     - filter_summary_test.go#TestSummaryFieldsAndMultiDimensionalFilters
+    - filter_summary_test.go#TestCourseFilterIncludesAllCanonicalTeachersAndRechecksCurrentRelation
     - resource_popular_recent_test.go#TestPopularResourcesAndRecentDiscovery
   DS-04:
     - sdk_contract_test.go#TestSDKEndToEndContractAndPopularSnapshotPagination

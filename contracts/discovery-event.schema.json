@@ -96,7 +96,7 @@
             "minLength": 1,
             "maxLength": 200
           },
-          "maxItems": 100,
+          "maxItems": 100000,
           "uniqueItems": true
         },
         "at": {
@@ -144,6 +144,12 @@
           },
           "description": "课程曾用名，可搜索并在详情显示；不包含英文名或曾用课程号。"
         }
+      },
+      "if": {
+        "properties": { "target": { "properties": { "kind": { "const": "course" } } } }
+      },
+      "else": {
+        "properties": { "teacher_ids": { "maxItems": 100 } }
       },
       "required": [
         "target",

@@ -644,7 +644,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "关联的任课教师 ID 列表；无关联时省略。"
+            "description": "至多 100 个关联任课教师 ID。课程筛选检查全部当前公开任课关系；无关联时省略。"
           },
           "at": {
             "type": "string",

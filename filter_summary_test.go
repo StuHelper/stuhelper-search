@@ -143,6 +143,40 @@ func TestSummaryFieldsAndMultiDimensionalFilters(t *testing.T) {
 	}
 }
 
+func TestCourseFilterIncludesAllCanonicalTeachersAndRechecksCurrentRelation(t *testing.T) {
+	svc, _, f, _ := setup(t)
+	ctx := context.Background()
+	course := doc("catalog", "course", "course-many-teachers")
+	for i := 0; i < 125; i++ {
+		course.TeacherIDs = append(course.TeacherIDs, fmt.Sprintf("teacher-%03d", i))
+	}
+	add(t, svc, f, course)
+	if err := svc.Rebuild(ctx); err != nil {
+		t.Fatal(err)
+	}
+	filter := s.SearchParams{Kind: "course", SchoolID: course.SchoolID, TeacherID: "teacher-124", Limit: 5}
+	page, err := svc.SearchWithParams(ctx, "u", filter)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Target != course.Target {
+		t.Fatalf("any canonical teacher can identify the course: %+v, %v", page, err)
+	}
+	if len(page.Items[0].TeacherIDs) != 100 {
+		t.Fatalf("the result summary must stay within its contract limit: %d", len(page.Items[0].TeacherIDs))
+	}
+	review := doc("reviews", "review", "review-too-many-teachers")
+	review.CourseID, review.TeacherIDs = course.Target.ID, course.TeacherIDs
+	if err = s.Validate(review); !errors.Is(err, s.ErrInput) {
+		t.Fatalf("ordinary content must retain its existing teacher bound: %v", err)
+	}
+
+	// Check current source membership while the old association is still indexed.
+	course.TeacherIDs = course.TeacherIDs[:124]
+	f.docs[course.Target] = course
+	page, err = svc.SearchWithParams(ctx, "u", filter)
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("an indexed but no longer visible teacher association must be hidden: %+v, %v", page, err)
+	}
+}
+
 func TestMyVotesSummaryFieldsAndBoundedPageFill(t *testing.T) {
 	svc, _, f, _ := setup(t)
 	ctx := context.Background()

@@ -100,7 +100,7 @@ export interface components {
             code?: string;
             /** @description 评价或学习资料关联的规范课程 ID；无关联时省略。 */
             course_id?: string;
-            /** @description 关联的任课教师 ID 列表；无关联时省略。 */
+            /** @description 至多 100 个关联任课教师 ID。课程筛选检查全部当前公开任课关系；无关联时省略。 */
             teacher_ids?: string[];
             /**
              * Format: date-time

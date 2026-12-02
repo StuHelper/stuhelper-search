@@ -66,13 +66,21 @@ func New(repo Repository, sources Sources, c Config) (*Service, error) {
 func validTarget(t Target) bool {
 	return t.ID != "" && searchText(t.ID, 200) && ((t.Source == "catalog" && (t.Kind == "school" || t.Kind == "course" || t.Kind == "teacher")) || (t.Source == "reviews" && t.Kind == "review") || (t.Source == "resources" && t.Kind == "resource"))
 }
+
+const (
+	maxItemTeacherIDs   = 100
+	maxCourseTeacherIDs = 100_000 // Catalog's maximum number of visible teachers in a published school generation.
+)
+
 func Validate(d Document) error {
+	maxTeachers := maxItemTeacherIDs
 	switch d.Target.Kind {
 	case "school":
 		if d.Target.ID != d.SchoolID || !searchText(d.Code, 128) || !searchNames(d.Aliases, 256) {
 			return ErrInput
 		}
 	case "course":
+		maxTeachers = maxCourseTeacherIDs
 		if !searchText(d.Code, 128) || !searchNames(d.Aliases, 256) {
 			return ErrInput
 		}
@@ -93,13 +101,13 @@ func Validate(d Document) error {
 		return ErrInput
 	}
 
-	if !validTarget(d.Target) || d.Revision < 1 || !searchText(d.Title, 1000) || !searchText(d.SchoolID, 200) || !searchText(d.CourseID, 200) || len(d.TeacherIDs) > 100 || d.At.IsZero() {
+	if !validTarget(d.Target) || d.Revision < 1 || !searchText(d.Title, 1000) || !searchText(d.SchoolID, 200) || !searchText(d.CourseID, 200) || len(d.TeacherIDs) > maxTeachers || d.At.IsZero() {
 		return ErrInput
 	}
 	if d.Visible && (d.Title == "" || d.SchoolID == "") {
 		return ErrInput
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(d.TeacherIDs))
 	for _, id := range d.TeacherIDs {
 		if id == "" || !searchText(id, 200) || seen[id] {
 			return ErrInput
@@ -637,7 +645,7 @@ func documentItem(d Document) Item {
 		FormerCodes: append([]string{}, d.FormerCodes...),
 		FormerNames: append([]string{}, d.FormerNames...),
 		CourseID:    d.CourseID,
-		TeacherIDs:  append([]string(nil), d.TeacherIDs...),
+		TeacherIDs:  append([]string(nil), d.TeacherIDs[:min(len(d.TeacherIDs), maxItemTeacherIDs)]...),
 		At:          at,
 	}
 }

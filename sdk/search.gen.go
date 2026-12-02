@@ -225,7 +225,7 @@ type Item struct {
 	// Target 跨模块公开目标引用。
 	Target Target `json:"target"`
 
-	// TeacherIds 关联的任课教师 ID 列表；无关联时省略。
+	// TeacherIds 至多 100 个关联任课教师 ID。课程筛选检查全部当前公开任课关系；无关联时省略。
 	TeacherIds *[]string `json:"teacher_ids,omitempty"`
 
 	// Title 目标公开标题或名称。
