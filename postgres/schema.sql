@@ -37,14 +37,7 @@ END $$;
 CREATE INDEX IF NOT EXISTS search_visible_key ON search.documents(source,id) WHERE (data->>'visible')::boolean;
 CREATE INDEX IF NOT EXISTS search_documents_visible_c_order ON search.documents(source COLLATE "C", id COLLATE "C") WHERE (data->>'visible')::boolean;
 CREATE INDEX IF NOT EXISTS search_documents_kind_c_order ON search.documents((data->'target'->>'kind'), source COLLATE "C", id COLLATE "C") WHERE (data->>'visible')::boolean;
-DO $$
-BEGIN
-  CREATE EXTENSION IF NOT EXISTS pg_trgm;
-  EXECUTE 'CREATE INDEX IF NOT EXISTS search_documents_title_trgm ON search.documents USING gin (lower(normalize(COALESCE(data->>''title'',''''), NFKC) COLLATE "pg_c_utf8") gin_trgm_ops) WHERE (data->>''visible'')::boolean';
-EXCEPTION WHEN insufficient_privilege OR undefined_file OR feature_not_supported THEN
-  NULL;
-END
-$$;
+DROP INDEX IF EXISTS search.search_documents_title_trgm;
 DO $$
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='search.documents'::regclass AND attname='at_utc' AND NOT attisdropped) THEN
@@ -53,7 +46,7 @@ BEGIN
  END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS search_visible_recent ON search.documents(at_utc DESC, source COLLATE "C" ASC, id COLLATE "C" ASC) WHERE (data->>'visible')::boolean AND at_utc IS NOT NULL;
-CREATE INDEX IF NOT EXISTS search_visible_at_text ON search.documents((data->>'at') DESC, source ASC, id ASC) WHERE (data->>'visible')::boolean;
+DROP INDEX IF EXISTS search.search_visible_at_text;
 CREATE TABLE IF NOT EXISTS search.inbox (
  source text NOT NULL, id text NOT NULL, event_type text NOT NULL DEFAULT '',
  digest text NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
@@ -149,6 +142,7 @@ CREATE TABLE IF NOT EXISTS search.rankings (
  targets jsonb NOT NULL CHECK(jsonb_typeof(targets)='array' AND jsonb_array_length(targets)<=10000),
  expires_at timestamptz NOT NULL
 );
+CREATE INDEX IF NOT EXISTS search_rankings_target_hash ON search.rankings(md5(targets::text));
 REVOKE ALL ON search.rankings FROM PUBLIC;
 
 CREATE TABLE IF NOT EXISTS search.retired_sources (source text PRIMARY KEY);

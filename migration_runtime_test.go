@@ -12,6 +12,23 @@ import (
 	"time"
 )
 
+func TestMigrationRetiresUnusedDocumentIndexes(t *testing.T) {
+	_, _, _, db := setup(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS search_visible_at_text ON search.documents ((data->>'at')) WHERE (data->>'visible')::boolean;
+ CREATE INDEX IF NOT EXISTS search_documents_title_trgm ON search.documents ((data->>'title')) WHERE (data->>'visible')::boolean`); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var retired, retained bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('search.search_visible_at_text') IS NULL
+ AND to_regclass('search.search_documents_title_trgm') IS NULL, to_regclass('search.search_visible_recent') IS NOT NULL`).Scan(&retired, &retained); err != nil || !retired || !retained {
+		t.Fatalf("retired indexes removed: %v, recent index retained: %v, error: %v", retired, retained, err)
+	}
+}
+
 // DS-07: Repeated Migrate does not block online SELECT readers with AccessExclusiveLock, and CheckRuntime enforces UPDATE, TRUNCATE, and cross-schema isolation.
 func TestIdempotentMigrateLockFreeAndStrictRuntimePrivilegeChecks(t *testing.T) {
 	svc, repo, f, db := setup(t)

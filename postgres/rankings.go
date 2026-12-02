@@ -30,16 +30,27 @@ func (r *Repository) SaveRanking(ctx context.Context, targets []s.Target, now ti
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(726391840132)"); err != nil {
 		return "", safe(err)
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO search.rankings(slot,token,targets,expires_at)
+	// Match the exact ordered targets; the hash index only narrows the lookup.
+	err = tx.QueryRowContext(ctx, `WITH reused AS (
+ UPDATE search.rankings SET expires_at=greatest(expires_at,$3) WHERE slot=(
+  SELECT slot FROM search.rankings
+  WHERE md5(targets::text)=md5($2::jsonb::text) AND targets=$2 AND expires_at>$4
+  ORDER BY slot LIMIT 1
+ ) RETURNING token
+), allocated AS (
+ INSERT INTO search.rankings(slot,token,targets,expires_at)
  SELECT n,$1,$2,$3 FROM generate_series(1,1024) n LEFT JOIN search.rankings r ON r.slot=n
- WHERE r.slot IS NULL OR r.expires_at <= $4 ORDER BY n LIMIT 1
- ON CONFLICT(slot) DO UPDATE SET token=EXCLUDED.token,targets=EXCLUDED.targets,expires_at=EXCLUDED.expires_at WHERE search.rankings.expires_at <= $4`, token, data, now.Add(ttl), now)
+ WHERE (r.slot IS NULL OR r.expires_at <= $4) AND NOT EXISTS (SELECT 1 FROM reused)
+ ORDER BY n LIMIT 1
+ ON CONFLICT(slot) DO UPDATE SET token=EXCLUDED.token,targets=EXCLUDED.targets,expires_at=EXCLUDED.expires_at WHERE search.rankings.expires_at <= $4
+ RETURNING token
+)
+SELECT token FROM reused UNION ALL SELECT token FROM allocated`, token, data, now.Add(ttl), now).Scan(&token)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", s.ErrRankingCapacity
+	}
 	if err != nil {
 		return "", safe(err)
-	}
-	count, err := result.RowsAffected()
-	if err != nil || count != 1 {
-		return "", s.ErrUnavailable
 	}
 	return token, safe(tx.Commit())
 }

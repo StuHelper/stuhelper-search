@@ -18,6 +18,31 @@ type delayedDeniedSource struct {
 	perCallDelay time.Duration
 }
 
+func TestRelevanceCursorUsesPostgreSQLOrder(t *testing.T) {
+	svc, _, f, _ := setup(t)
+	ctx := context.Background()
+	const query = "\U00016EBB"
+
+	// PostgreSQL 18 and Go may use different Unicode versions for Beria Erfe.
+	// The alias matches in both runtimes, but the title can have a different rank.
+	firstDoc := doc("catalog", "course", "course-beria")
+	firstDoc.Title = "\U00016EA0"
+	firstDoc.Aliases = []string{query}
+	secondDoc := doc("catalog", "course", "course-other")
+	secondDoc.Aliases = []string{query}
+	add(t, svc, f, firstDoc)
+	add(t, svc, f, secondDoc)
+
+	first, err := svc.Search(ctx, "u", query, "course", "", 1)
+	if err != nil || len(first.Items) != 1 || first.Items[0].Target != firstDoc.Target || first.NextCursor == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	second, err := svc.Search(ctx, "u", query, "course", first.NextCursor, 1)
+	if err != nil || len(second.Items) != 1 || second.Items[0].Target != secondDoc.Target {
+		t.Fatalf("second page should advance to %s, got %+v, %v", secondDoc.Target.ID, second, err)
+	}
+}
+
 func (d *delayedDeniedSource) DiscoverySnapshot(ctx context.Context, src, cursor string, limit int) ([]s.Document, string, error) {
 	docs := []s.Document{}
 	for _, doc := range d.docs {

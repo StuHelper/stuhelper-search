@@ -141,7 +141,7 @@ func TestPopularKeysetCursorSurvivesScoreChangeAndRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("page2 failed after anchor score update: %v", err)
 	}
-	if len(page2.Items) != 2 || page2.Items[0].Target.ID != "course-c" || page2.Items[1].Target.ID != "course-d" {
+	if len(page2.Items) != 2 || page2.Items[0].Target.ID != "course-c" || page2.Items[1].Target.ID != "course-d" || page2.NextCursor != "" {
 		t.Fatalf("unexpected page2 after score update: %+v", page2)
 	}
 
@@ -152,12 +152,8 @@ func TestPopularKeysetCursorSurvivesScoreChangeAndRemoval(t *testing.T) {
 		t.Fatalf("unexpected page2 after anchor revocation: %+v err=%v", page2AfterHide, err)
 	}
 	page3, err := svc.Popular(ctx, "u", "course", page2AfterHide.NextCursor, 1)
-	if err != nil || len(page3.Items) != 1 || page3.Items[0].Target.ID != "course-d" {
+	if err != nil || len(page3.Items) != 1 || page3.Items[0].Target.ID != "course-d" || page3.NextCursor != "" {
 		t.Fatalf("unexpected tie-broken page3: %+v err=%v", page3, err)
-	}
-	endPage, err := svc.Popular(ctx, "u", "course", page3.NextCursor, 1)
-	if err != nil || len(endPage.Items) != 0 || endPage.NextCursor != "" {
-		t.Fatalf("expected empty terminal page, got %+v err=%v", endPage, err)
 	}
 }
 
