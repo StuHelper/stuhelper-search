@@ -37,6 +37,7 @@ scenario_tests:
     - httpapi_contract_test.go#TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed
     - httpapi_contract_test.go#TestAuthenticatedDenialIsDeclaredAndDecodedOnAllRoutes
     - index_collation_cursor_test.go#TestIndexOrderUnicodeCollationOpaqueCursorAndSchoolQueryRules
+    - index_collation_cursor_test.go#TestRelevanceCursorUsesPostgreSQLOrder
     - error_window_test.go#TestErrorCodeEnumRetryAfterAndPopularWindowDays
     - filter_summary_test.go#TestSummaryFieldsAndMultiDimensionalFilters
     - resource_popular_recent_test.go#TestPopularResourcesAndRecentDiscovery

@@ -100,11 +100,18 @@ type Filter struct {
 	Query, Kind, Sort, SchoolID, CourseID, TeacherID, After string
 	Limit                                                   int
 }
+
+// Candidate carries a projection document and its position in the repository's order.
+type Candidate struct {
+	Document
+	After string
+}
+
 type Repository interface {
 	SaveRanking(context.Context, []Target, time.Time, time.Duration) (string, error)
 	ResumeRanking(context.Context, string, time.Time, time.Duration) ([]Target, error)
 	Apply(context.Context, Event, string) error
-	Candidates(context.Context, Filter) ([]Document, error)
+	Candidates(context.Context, Filter) ([]Candidate, error)
 	// Rebuild holds the projection write lock and atomically publishes all source snapshots.
 	Rebuild(context.Context, func(func([]Document) error, func([]ActivitySnapshot) error) error) error
 	// ApplyActivity records a receipt for any valid event and updates the projection only for ActivityEventType.

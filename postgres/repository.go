@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	s "github.com/StuHelper/stuhelper-search"
 	"github.com/StuHelper/stuhelper-search/internal/activityday"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -194,7 +195,7 @@ func (r *Repository) Apply(ctx context.Context, event s.Event, digest string) er
 		return put(ctx, tx, event.Data, false)
 	})
 }
-func (r *Repository) Candidates(ctx context.Context, f s.Filter) ([]s.Document, error) {
+func (r *Repository) Candidates(ctx context.Context, f s.Filter) ([]s.Candidate, error) {
 	var ready bool
 	if e := r.DB.QueryRowContext(ctx, "SELECT ready FROM search.state WHERE id").Scan(&ready); e != nil {
 		return nil, safe(e)
@@ -214,7 +215,9 @@ func (r *Repository) Candidates(ctx context.Context, f s.Filter) ([]s.Document, 
 	var afterAt time.Time
 	var hasCursor bool
 	var e error
-	if f.Sort == "recent" {
+	recent := f.Sort == "recent"
+	ranked := !recent && normQ != ""
+	if recent {
 		afterAt, afterSource, afterID, hasCursor, e = s.ParseRecentAfter(f.After)
 	} else {
 		afterBucket, afterKindRank, afterSource, afterID, hasCursor, e = s.ParseSearchAfter(f.After, normQ != "")
@@ -224,7 +227,7 @@ func (r *Repository) Candidates(ctx context.Context, f s.Filter) ([]s.Document, 
 	}
 	// Parameterized substring search gives literal semantics for %, _ and backslashes.
 	var rows *sql.Rows
-	if normQ == "" && f.Sort == "recent" {
+	if normQ == "" && recent {
 		rows, e = r.DB.QueryContext(ctx, `SELECT data || jsonb_build_object('at',at_utc) FROM search.documents
  WHERE (data->>'visible')::boolean AND at_utc IS NOT NULL
  AND (NOT $1 OR at_utc < $2 OR (at_utc=$2 AND (source COLLATE "C",id COLLATE "C")>($3 COLLATE "C",$4 COLLATE "C")))
@@ -332,10 +335,10 @@ matched AS (
 )
 `
 		args := []any{normQ, terms, f.Kind, f.SchoolID, f.CourseID, f.TeacherID, hasCursor}
-		if f.Sort == "recent" {
+		if recent {
 			rows, e = r.DB.QueryContext(ctx, matching+`SELECT data || jsonb_build_object('at',at_utc) FROM matched WHERE at_utc IS NOT NULL AND (NOT $7 OR at_utc < $8 OR (at_utc=$8 AND (source COLLATE "C",id COLLATE "C")>($9 COLLATE "C",$10 COLLATE "C"))) ORDER BY at_utc DESC,source COLLATE "C",id COLLATE "C" LIMIT $11`, append(args, afterAt, afterSource, afterID, f.Limit)...)
 		} else {
-			rows, e = r.DB.QueryContext(ctx, matching+`SELECT data FROM matched
+			rows, e = r.DB.QueryContext(ctx, matching+`SELECT data, bucket, kind_rank FROM matched
 WHERE (NOT $7 OR (bucket, kind_rank, source COLLATE "C", id COLLATE "C") > ($8, $9, $10 COLLATE "C", $11 COLLATE "C"))
 ORDER BY bucket ASC, kind_rank ASC, source COLLATE "C" ASC, id COLLATE "C" ASC
 LIMIT $12`, append(args, afterBucket, afterKindRank, afterSource, afterID, f.Limit)...)
@@ -345,17 +348,28 @@ LIMIT $12`, append(args, afterBucket, afterKindRank, afterSource, afterID, f.Lim
 		return nil, safe(e)
 	}
 	defer rows.Close()
-	out := []s.Document{}
+	out := []s.Candidate{}
 	for rows.Next() {
 		var b []byte
-		if e = rows.Scan(&b); e != nil {
+		var bucket, kindRank int
+		columns := []any{&b}
+		if ranked {
+			columns = append(columns, &bucket, &kindRank)
+		}
+		if e = rows.Scan(columns...); e != nil {
 			return nil, safe(e)
 		}
 		var d s.Document
 		if e = json.Unmarshal(b, &d); e != nil {
 			return nil, s.ErrUnavailable
 		}
-		out = append(out, d)
+		var after string
+		if recent {
+			after = fmt.Sprintf("recent:%d:%s/%s", d.At.UnixMicro(), d.Target.Source, d.Target.ID)
+		} else {
+			after = fmt.Sprintf("%d:%d:%s/%s", bucket, kindRank, d.Target.Source, d.Target.ID)
+		}
+		out = append(out, s.Candidate{Document: d, After: after})
 	}
 	return out, safe(rows.Err())
 }
