@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS search.rankings (
  targets jsonb NOT NULL CHECK(jsonb_typeof(targets)='array' AND jsonb_array_length(targets)<=10000),
  expires_at timestamptz NOT NULL
 );
+CREATE INDEX IF NOT EXISTS search_rankings_target_hash ON search.rankings(md5(targets::text));
 REVOKE ALL ON search.rankings FROM PUBLIC;
 
 CREATE TABLE IF NOT EXISTS search.retired_sources (source text PRIMARY KEY);

@@ -9,6 +9,8 @@ import (
 
 var (
 	ErrSnapshotExpired = errors.New("snapshot_expired")
+	// ErrRankingCapacity means a new ranking could not be stored without evicting an active one.
+	ErrRankingCapacity = errors.New("ranking_capacity")
 	ErrInput           = errors.New("invalid_input")
 	ErrUnauthenticated = errors.New("unauthenticated")
 	ErrForbidden       = errors.New("permission_denied")

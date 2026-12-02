@@ -291,10 +291,15 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 		}
 		offset = stop
 	}
-	if len(out.Items) == p.Limit {
+	if offset < len(targets) {
 		if snapshot == "" {
 			snapshot, err = s.repo.SaveRanking(ctx, targets, s.config.Now(), rankingTTL)
+			if errors.Is(err, ErrRankingCapacity) {
+				s.observe("popular", "", "ranking_capacity", start, offset, 0)
+				return out, nil
+			}
 			if err != nil {
+				s.observe("popular", "", errorCode(err, "storage_unavailable"), start, offset, 0)
 				return Page{}, err
 			}
 		}

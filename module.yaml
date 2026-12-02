@@ -52,6 +52,9 @@ scenario_tests:
     - activity_window_test.go#TestPopularBeijingCalendarWindow
     - popular_cursor_test.go#TestPopularLegacyUTCCursorExpires
     - popular_scale_test.go#TestPopularFixedSnapshotRenewalExpiryAndRevocation
+    - popular_capacity_test.go#TestPopularExhaustedRankingUsesNoSnapshot
+    - popular_capacity_test.go#TestPopularConcurrentFirstPagesReuseSnapshotWithBoundCursors
+    - popular_capacity_test.go#TestPopularNewRankingAtCapacityReturnsFirstPageAndKeepsExistingCursor
     - activity_test.go#TestHeatWeightsWindowAndTeachers
     - activity_test.go#TestActivityOwnership
     - popular_scale_test.go#TestPopularKeysetCursorSurvivesScoreChangeAndRemoval
