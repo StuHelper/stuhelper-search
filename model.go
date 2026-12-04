@@ -152,9 +152,11 @@ type Config struct {
 	HeatWindow         time.Duration
 	HeatWeights        [4]float64
 	MinimumHeatSamples int
-	CursorKey          []byte
-	Now                func() time.Time
-	Observer           Observer
+	// ResolveMinimumHeatSamples reads the current shared threshold for a new ranking.
+	ResolveMinimumHeatSamples func(context.Context) (int, error)
+	CursorKey                 []byte
+	Now                       func() time.Time
+	Observer                  Observer
 }
 
 // Observation records sanitized runtime diagnostics, never raw query text or user identifiers.

@@ -54,6 +54,7 @@ scenario_tests:
     - filter_summary_test.go#TestMyVotesSummaryFieldsAndBoundedPageFill
     - popular_scale_test.go#TestVotePageBatchesCurrentReviews
   DS-05:
+    - activity_test.go#TestPopularNewRequestsUseLiveMinimumSamples
     - activity_window_test.go#TestPopularBeijingCalendarWindow
     - popular_cursor_test.go#TestPopularLegacyUTCCursorExpires
     - popular_scale_test.go#TestPopularFixedSnapshotRenewalExpiryAndRevocation
