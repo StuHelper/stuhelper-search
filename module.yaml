@@ -23,6 +23,10 @@ capabilities:
 specifications:
   - docs/spec/search.md
 scenario_tests:
+  GUARD-02:
+    - guard_contract_test.go#TestGuardReadContract
+  GUARD-03:
+    - traversal_test.go#TestSearchCursorBindsFiltersAndLimitsCumulativeTraversal
   RET-12:
     - integration_test.go#TestRetiredSourceChecksNewInsertAndDoesNotRestoreStaleContent
   DS-COURSE-01:

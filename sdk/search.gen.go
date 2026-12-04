@@ -309,7 +309,7 @@ type SearchParams struct {
 	// TeacherId 按关联的任课教师 ID 过滤课程、评价或学习资料。
 	TeacherId *string `form:"teacher_id,omitempty" json:"teacher_id,omitempty"`
 
-	// Cursor 上一页响应返回的 next_cursor 续页游标；首次请求省略或传空字符串。
+	// Cursor 当前账号与本次搜索条件绑定的 next_cursor 游标。首次请求省略。一次翻页链最多检查 10000 条候选。
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit 单页最多返回的可见条目数，默认 20，范围 1–100。
@@ -428,7 +428,7 @@ type ClientInterface interface {
 
 	// Search 按当前权限过滤的全站搜索
 	//
-	// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。仅空 next_cursor 表示结束。.
+	// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。.
 	//
 	// Corresponds with GET /api/v1/search (the `Search` operationId).
 	Search(ctx context.Context, params *SearchParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -450,7 +450,7 @@ type ClientInterface interface {
 
 // Search 按当前权限过滤的全站搜索
 //
-// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。仅空 next_cursor 表示结束。.
+// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。.
 //
 // Corresponds with GET /api/v1/search (the `Search` operationId).
 func (c *Client) Search(ctx context.Context, params *SearchParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -835,7 +835,7 @@ type ClientWithResponsesInterface interface {
 
 	// SearchWithResponse 按当前权限过滤的全站搜索
 	//
-	// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。仅空 next_cursor 表示结束。.
+	// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -1203,7 +1203,7 @@ func (r PopularResponse) ContentType() string {
 
 // SearchWithResponse 按当前权限过滤的全站搜索
 //
-// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。仅空 next_cursor 表示结束。.
+// 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。.
 //
 // Returns a wrapper object for the known response body format(s).
 //
