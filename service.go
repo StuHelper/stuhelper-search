@@ -34,21 +34,12 @@ type Service struct {
 
 func New(repo Repository, sources Sources, c Config) (*Service, error) {
 	const day = 24 * time.Hour
-	if repo == nil || sources == nil || c.QueryTimeout <= 0 || c.QueryTimeout > 30*time.Second || c.RebuildTimeout < 0 || c.RebuildTimeout > 30*time.Minute || c.HeatWindow <= 0 || c.HeatWindow > activityday.MaxWindowDays*day || c.MinimumHeatSamples < 1 || (len(c.CursorKey) != 0 && len(c.CursorKey) != 32) {
+	if repo == nil || sources == nil || c.QueryTimeout <= 0 || c.QueryTimeout > 30*time.Second || c.RebuildTimeout < 0 || c.RebuildTimeout > 30*time.Minute || c.HeatWindow <= 0 || c.HeatWindow > activityday.MaxWindowDays*day || (len(c.CursorKey) != 0 && len(c.CursorKey) != 32) ||
+		!(RankingPolicy{Weights: c.HeatWeights, MinimumSamples: c.MinimumHeatSamples}).valid() {
 		return nil, ErrInput
 	}
 	if c.RebuildTimeout == 0 {
 		c.RebuildTimeout = 2 * time.Minute
-	}
-	positive := false
-	for _, w := range c.HeatWeights {
-		if math.IsNaN(w) || math.IsInf(w, 0) || w < 0 || w > 1e9 {
-			return nil, ErrInput
-		}
-		positive = positive || w > 0
-	}
-	if !positive {
-		return nil, ErrInput
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -62,6 +53,17 @@ func New(repo Repository, sources Sources, c Config) (*Service, error) {
 	}
 	windowDays := int((c.HeatWindow-time.Nanosecond)/day) + 1
 	return &Service{repo: repo, sources: sources, config: c, fallbackKey: fallback, windowDays: windowDays}, nil
+}
+
+func (p RankingPolicy) valid() bool {
+	positive := false
+	for _, weight := range p.Weights {
+		if math.IsNaN(weight) || math.IsInf(weight, 0) || weight < 0 || weight > 1e9 {
+			return false
+		}
+		positive = positive || weight > 0
+	}
+	return positive && p.MinimumSamples >= 1
 }
 func validTarget(t Target) bool {
 	return t.ID != "" && searchText(t.ID, 200) && ((t.Source == "catalog" && (t.Kind == "school" || t.Kind == "course" || t.Kind == "teacher")) || (t.Source == "reviews" && t.Kind == "review") || (t.Source == "resources" && t.Kind == "resource"))

@@ -326,3 +326,40 @@ func TestPopularNewRequestsUseLiveMinimumSamples(t *testing.T) {
 		t.Fatalf("policy dependency failure: %v", err)
 	}
 }
+
+func TestPopularNewRankingsUsePublishedHeatWeightsWithoutReorderingCursors(t *testing.T) {
+	seed, repo, src, _ := setup(t)
+	add(t, seed, src, doc("catalog", "course", "viewed"))
+	add(t, seed, src, doc("catalog", "course", "favorited"))
+	addActivity(t, seed, src, activity("catalog", "course", "viewed", "2026-11-09", map[string]int64{"views": 8}))
+	addActivity(t, seed, src, activity("favorites", "course", "favorited", "2026-11-09", map[string]int64{"favorites": 2}))
+	policy := s.RankingPolicy{Weights: [4]float64{1, 1, 1, 1}, MinimumSamples: 1}
+	reads := 0
+	var storeErr error
+	svc, err := s.New(repo, src, s.Config{
+		QueryTimeout: time.Second, HeatWindow: 7 * 24 * time.Hour,
+		HeatWeights: policy.Weights, MinimumHeatSamples: 1,
+		ResolveRankingPolicy: func(context.Context) (s.RankingPolicy, error) {
+			reads++
+			return policy, storeErr
+		},
+		Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.Popular(t.Context(), "u", "course", "", 1)
+	if err != nil || len(first.Items) != 1 || first.Items[0].Target.ID != "viewed" || first.NextCursor == "" || reads != 1 {
+		t.Fatalf("first ranking: %+v, reads %d, error %v", first, reads, err)
+	}
+	policy.Weights[2] = 10
+	expectPopular(t, svc, "course", "favorited", "viewed")
+	storeErr = errors.New("ranking settings unavailable")
+	next, err := svc.Popular(t.Context(), "u", "course", first.NextCursor, 1)
+	if err != nil || len(next.Items) != 1 || next.Items[0].Target.ID != "favorited" || reads != 2 {
+		t.Fatalf("original snapshot: %+v, reads %d, error %v", next, reads, err)
+	}
+	if _, err := svc.Popular(t.Context(), "u", "course", "", 1); !errors.Is(err, s.ErrUnavailable) {
+		t.Fatalf("new ranking without settings: %v", err)
+	}
+}
