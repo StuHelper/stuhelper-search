@@ -427,18 +427,41 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 	softBudget := s.config.QueryTimeout * 3 / 4
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
-	scope := "search"
-	if p.Sort == "recent" {
-		scope = "search.recent"
+	sortMode := p.Sort
+	if sortMode == "" {
+		sortMode = "relevance"
 	}
-	after, e := s.openCursor(ctx, scope, user, cursor)
-	if e != nil {
-		s.observe("search", "", "invalid_input", start, 0, 0)
-		return out, e
+	filter, _ := json.Marshal([6]string{sortMode, q, kind, p.SchoolID, p.CourseID, p.TeacherID})
+	digest := sha256.Sum256(filter)
+	scope := "search:" + hex.EncodeToString(digest[:])
+	const maxCandidates = 10000
+	type position struct {
+		After    string `json:"after"`
+		Examined int    `json:"examined"`
+	}
+	var state position
+	if cursor != "" {
+		raw, err := s.openCursor(ctx, scope, user, cursor)
+		if err != nil {
+			s.observe("search", "", errorCode(err, "invalid_input"), start, 0, 0)
+			return out, err
+		}
+		if json.Unmarshal([]byte(raw), &state) != nil || state.After == "" || state.Examined < 1 || state.Examined >= maxCandidates {
+			s.observe("search", "", "invalid_input", start, 0, 0)
+			return out, ErrInput
+		}
 	}
 	scanned, skips := 0, 0
 	continuation := func() (Page, error) {
-		next, err := s.sealCursor(ctx, scope, user, after)
+		if state.Examined >= maxCandidates {
+			s.observe("search", "", "ok", start, scanned, skips)
+			return out, nil
+		}
+		raw, err := json.Marshal(state)
+		if err != nil {
+			return Page{}, ErrUnavailable
+		}
+		next, err := s.sealCursor(ctx, scope, user, string(raw))
 		s.observe("search", "", errorCode(err, "storage_unavailable"), start, scanned, skips)
 		if err != nil {
 			return Page{}, err
@@ -446,27 +469,30 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 		out.NextCursor = next
 		return out, nil
 	}
-	// The cursor tracks examined candidates and stops before QueryTimeout so restricted blocks cannot stall pagination.
-	for scanned < 10000 {
+	// The cursor counts every examined candidate, including those filtered by
+	// current authorization. A request still stops early at its time budget.
+	for state.Examined < maxCandidates {
 		if scanned > 0 && time.Since(start) >= softBudget {
 			return continuation()
 		}
-		docs, e := s.repo.Candidates(ctx, Filter{Sort: p.Sort, Query: q, Kind: kind, SchoolID: p.SchoolID, CourseID: p.CourseID, TeacherID: p.TeacherID, After: after, Limit: 100})
-		if e != nil {
-			s.observe("search", "", errorCode(e, "storage_unavailable"), start, scanned, skips)
-			return out, e
+		batch := min(100, maxCandidates-state.Examined)
+		docs, err := s.repo.Candidates(ctx, Filter{Sort: p.Sort, Query: q, Kind: kind, SchoolID: p.SchoolID, CourseID: p.CourseID, TeacherID: p.TeacherID, After: state.After, Limit: batch})
+		if err != nil {
+			s.observe("search", "", errorCode(err, "storage_unavailable"), start, scanned, skips)
+			return out, err
 		}
-		for i, candidate := range docs {
+		for _, candidate := range docs {
 			if scanned > 0 && time.Since(start) >= softBudget {
 				return continuation()
 			}
 			scanned++
-			after = candidate.After
+			state.Examined++
+			state.After = candidate.After
 			d := candidate.Document
-			live, ok, skippedRev, errCategory, e := s.current(ctx, user, d)
-			if e != nil {
-				s.observe("search", d.Target.Source, errorCode(e, errCategory), start, scanned, skips)
-				return Page{}, e
+			live, ok, skippedRev, errCategory, err := s.current(ctx, user, d)
+			if err != nil {
+				s.observe("search", d.Target.Source, errorCode(err, errCategory), start, scanned, skips)
+				return Page{}, err
 			}
 			if skippedRev {
 				skips++
@@ -474,20 +500,18 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 			if ok && matchesSearchFilter(live, p) {
 				out.Items = append(out.Items, documentItem(live))
 			}
-			if len(out.Items) == limit {
-				return continuation()
-			}
-			if scanned == 10000 && (i < len(docs)-1 || len(docs) == 100) {
+			if len(out.Items) == limit || state.Examined >= maxCandidates {
 				return continuation()
 			}
 		}
-		if len(docs) < 100 {
+		if len(docs) < batch {
 			s.observe("search", "", "ok", start, scanned, skips)
 			return out, nil
 		}
 	}
-	return continuation()
+	return out, nil
 }
+
 func (s *Service) MyVotes(ctx context.Context, user, cursor string, limit int) (result Votes, err error) {
 	start := time.Now()
 	scanned := 0
