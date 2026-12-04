@@ -159,13 +159,21 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string) 
 
 // First-page scores fix the order. Subsequent pages only resolve current readable metadata.
 func (s *Service) rankedTargets(ctx context.Context, user, kind string) ([]Target, error) {
+	minimum := s.config.MinimumHeatSamples
+	if resolve := s.config.ResolveMinimumHeatSamples; resolve != nil {
+		var err error
+		minimum, err = resolve(ctx)
+		if err != nil || minimum < 1 {
+			return nil, upstreamError(ctx)
+		}
+	}
 	scores, err := s.scanPopularActivities(ctx, user, kind)
 	if err != nil {
 		return nil, err
 	}
 	candidates := make([]rankedCandidate, 0, len(scores))
 	for _, v := range scores {
-		if v.samples >= int64(s.config.MinimumHeatSamples) {
+		if v.samples >= int64(minimum) {
 			candidates = append(candidates, *v)
 		}
 	}

@@ -302,3 +302,27 @@ func TestPopularCountsNewerLiveActivityRevisionWithoutDroppingHotTargets(t *test
 	f.activities[staleLive.Source+"/"+staleLive.ID] = staleLive
 	expectPopular(t, svc, "course", "steady")
 }
+
+func TestPopularNewRequestsUseLiveMinimumSamples(t *testing.T) {
+	seed, repo, src, _ := setup(t)
+	add(t, seed, src, doc("catalog", "course", "active"))
+	addActivity(t, seed, src, activity("catalog", "course", "active", "2026-11-09", map[string]int64{"views": 4}))
+	minimum := 4
+	var dependencyErr error
+	svc, err := s.New(repo, src, s.Config{
+		QueryTimeout: time.Second, HeatWindow: 7 * 24 * time.Hour,
+		HeatWeights: [4]float64{1, 1, 1, 1}, MinimumHeatSamples: 1,
+		ResolveMinimumHeatSamples: func(context.Context) (int, error) { return minimum, dependencyErr },
+		Now:                       func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectPopular(t, svc, "course", "active")
+	minimum = 5
+	expectPopular(t, svc, "course")
+	dependencyErr = errors.New("policy store unavailable")
+	if _, err = svc.Popular(t.Context(), "u", "course", "", 20); !errors.Is(err, s.ErrUnavailable) {
+		t.Fatalf("policy dependency failure: %v", err)
+	}
+}
