@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * 按当前权限过滤的全站搜索
-         * @description 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。仅空 next_cursor 表示结束。
+         * @description 学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。
          */
         get: operations["search"];
         put?: never;
@@ -169,7 +169,7 @@ export interface operations {
                 course_id?: string;
                 /** @description 按关联的任课教师 ID 过滤课程、评价或学习资料。 */
                 teacher_id?: string;
-                /** @description 上一页响应返回的 next_cursor 续页游标；首次请求省略或传空字符串。 */
+                /** @description 当前账号与本次搜索条件绑定的 next_cursor 游标。首次请求省略。一次翻页链最多检查 10000 条候选。 */
                 cursor?: string;
                 /** @description 单页最多返回的可见条目数，默认 20，范围 1–100。 */
                 limit?: number;
