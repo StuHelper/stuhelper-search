@@ -225,7 +225,7 @@ type Item struct {
 	// Target 跨模块公开目标引用。
 	Target Target `json:"target"`
 
-	// TeacherIds 关联的任课教师 ID 列表；无关联时省略。
+	// TeacherIds 至多 100 个关联任课教师 ID。课程筛选检查全部当前公开任课关系；无关联时省略。
 	TeacherIds *[]string `json:"teacher_ids,omitempty"`
 
 	// Title 目标公开标题或名称。
@@ -237,7 +237,7 @@ type Page struct {
 	// Items 本页通过权限复核的可见条目列表；过滤隐藏记录后长度可能小于 limit。
 	Items []Item `json:"items"`
 
-	// NextCursor 下一页游标；仅当为空字符串时表示已到达末尾，非空时即使 items 为空仍可能存在后续页。
+	// NextCursor 下一页游标。为空时本次查询没有可续读的页面。非空时即使 items 为空仍可续读。
 	NextCursor string `json:"next_cursor"`
 
 	// WindowDays 热门排行首屏统计的北京时间（Asia/Shanghai）日期数，含今天和此前 N - 1 天，默认 30。仅热门接口返回。
@@ -442,7 +442,7 @@ type ClientInterface interface {
 
 	// Popular 配置窗口内活动加权排行，同分按来源和 ID 排序
 	//
-	// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。next_cursor 为空时分页结束。快照过期后返回 410 snapshot_expired，需刷新首屏。.
+	// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。终页或新排行无法保存快照时，返回空 next_cursor。有效旧快照仍可续读，过期后返回 410 snapshot_expired。.
 	//
 	// Corresponds with GET /api/v1/search/popular (the `Popular` operationId).
 	Popular(ctx context.Context, params *PopularParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -484,7 +484,7 @@ func (c *Client) MyVotes(ctx context.Context, params *MyVotesParams, reqEditors 
 
 // Popular 配置窗口内活动加权排行，同分按来源和 ID 排序
 //
-// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。next_cursor 为空时分页结束。快照过期后返回 410 snapshot_expired，需刷新首屏。.
+// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。终页或新排行无法保存快照时，返回空 next_cursor。有效旧快照仍可续读，过期后返回 410 snapshot_expired。.
 //
 // Corresponds with GET /api/v1/search/popular (the `Popular` operationId).
 func (c *Client) Popular(ctx context.Context, params *PopularParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -853,7 +853,7 @@ type ClientWithResponsesInterface interface {
 
 	// PopularWithResponse 配置窗口内活动加权排行，同分按来源和 ID 排序
 	//
-	// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。next_cursor 为空时分页结束。快照过期后返回 410 snapshot_expired，需刷新首屏。.
+	// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。终页或新排行无法保存快照时，返回空 next_cursor。有效旧快照仍可续读，过期后返回 410 snapshot_expired。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -1233,7 +1233,7 @@ func (c *ClientWithResponses) MyVotesWithResponse(ctx context.Context, params *M
 
 // PopularWithResponse 配置窗口内活动加权排行，同分按来源和 ID 排序
 //
-// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。next_cursor 为空时分页结束。快照过期后返回 410 snapshot_expired，需刷新首屏。.
+// 按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。终页或新排行无法保存快照时，返回空 next_cursor。有效旧快照仍可续读，过期后返回 410 snapshot_expired。.
 //
 // Returns a wrapper object for the known response body format(s).
 //

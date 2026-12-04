@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"golang.org/x/text/unicode/norm"
 	"math"
 	"strconv"
@@ -67,13 +66,21 @@ func New(repo Repository, sources Sources, c Config) (*Service, error) {
 func validTarget(t Target) bool {
 	return t.ID != "" && searchText(t.ID, 200) && ((t.Source == "catalog" && (t.Kind == "school" || t.Kind == "course" || t.Kind == "teacher")) || (t.Source == "reviews" && t.Kind == "review") || (t.Source == "resources" && t.Kind == "resource"))
 }
+
+const (
+	maxItemTeacherIDs   = 100
+	maxCourseTeacherIDs = 100_000 // Catalog's maximum number of visible teachers in a published school generation.
+)
+
 func Validate(d Document) error {
+	maxTeachers := maxItemTeacherIDs
 	switch d.Target.Kind {
 	case "school":
 		if d.Target.ID != d.SchoolID || !searchText(d.Code, 128) || !searchNames(d.Aliases, 256) {
 			return ErrInput
 		}
 	case "course":
+		maxTeachers = maxCourseTeacherIDs
 		if !searchText(d.Code, 128) || !searchNames(d.Aliases, 256) {
 			return ErrInput
 		}
@@ -94,13 +101,13 @@ func Validate(d Document) error {
 		return ErrInput
 	}
 
-	if !validTarget(d.Target) || d.Revision < 1 || !searchText(d.Title, 1000) || !searchText(d.SchoolID, 200) || !searchText(d.CourseID, 200) || len(d.TeacherIDs) > 100 || d.At.IsZero() {
+	if !validTarget(d.Target) || d.Revision < 1 || !searchText(d.Title, 1000) || !searchText(d.SchoolID, 200) || !searchText(d.CourseID, 200) || len(d.TeacherIDs) > maxTeachers || d.At.IsZero() {
 		return ErrInput
 	}
 	if d.Visible && (d.Title == "" || d.SchoolID == "") {
 		return ErrInput
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(d.TeacherIDs))
 	for _, id := range d.TeacherIDs {
 		if id == "" || !searchText(id, 200) || seen[id] {
 			return ErrInput
@@ -303,7 +310,6 @@ func (s *Service) Rebuild(ctx context.Context) error {
 	s.observe("rebuild", activeSource, errorCode(err, errCode), start, scanned, 0)
 	return err
 }
-func key(d Document) string  { return d.Target.Source + "/" + d.Target.ID }
 func encode(v string) string { return base64.RawURLEncoding.EncodeToString([]byte(v)) }
 
 func (s *Service) resolveCursorKey(ctx context.Context) ([]byte, error) {
@@ -418,7 +424,6 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 		s.observe("search", "", "invalid_input", start, 0, 0)
 		return out, ErrInput
 	}
-	normQ, terms := NormalizeQuery(q)
 	softBudget := s.config.QueryTimeout * 3 / 4
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
@@ -430,18 +435,6 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 	if e != nil {
 		s.observe("search", "", "invalid_input", start, 0, 0)
 		return out, e
-	}
-	if p.Sort == "recent" {
-		if _, _, _, _, err := ParseRecentAfter(after); err != nil {
-			return out, err
-		}
-	} else if after != "" {
-		if normQ != "" && !strings.Contains(strings.SplitN(after, "/", 2)[0], ":") {
-			return out, ErrInput
-		}
-		if _, _, _, _, _, err := ParseSearchAfter(after, normQ != ""); err != nil {
-			return out, err
-		}
 	}
 	scanned, skips := 0, 0
 	continuation := func() (Page, error) {
@@ -458,21 +451,18 @@ func (s *Service) SearchWithParams(ctx context.Context, user string, p SearchPar
 		if scanned > 0 && time.Since(start) >= softBudget {
 			return continuation()
 		}
-		docs, e := s.repo.Candidates(ctx, Filter{Sort: p.Sort, Query: normQ, Kind: kind, SchoolID: p.SchoolID, CourseID: p.CourseID, TeacherID: p.TeacherID, After: after, Limit: 100})
+		docs, e := s.repo.Candidates(ctx, Filter{Sort: p.Sort, Query: q, Kind: kind, SchoolID: p.SchoolID, CourseID: p.CourseID, TeacherID: p.TeacherID, After: after, Limit: 100})
 		if e != nil {
 			s.observe("search", "", errorCode(e, "storage_unavailable"), start, scanned, skips)
 			return out, e
 		}
-		for i, d := range docs {
+		for i, candidate := range docs {
 			if scanned > 0 && time.Since(start) >= softBudget {
 				return continuation()
 			}
 			scanned++
-			if p.Sort == "recent" {
-				after = RecentAfterToken(d)
-			} else {
-				after = SearchAfterToken(d, normQ, terms)
-			}
+			after = candidate.After
+			d := candidate.Document
 			live, ok, skippedRev, errCategory, e := s.current(ctx, user, d)
 			if e != nil {
 				s.observe("search", d.Target.Source, errorCode(e, errCategory), start, scanned, skips)
@@ -655,7 +645,7 @@ func documentItem(d Document) Item {
 		FormerCodes: append([]string{}, d.FormerCodes...),
 		FormerNames: append([]string{}, d.FormerNames...),
 		CourseID:    d.CourseID,
-		TeacherIDs:  append([]string(nil), d.TeacherIDs...),
+		TeacherIDs:  append([]string(nil), d.TeacherIDs[:min(len(d.TeacherIDs), maxItemTeacherIDs)]...),
 		At:          at,
 	}
 }
@@ -676,119 +666,13 @@ func NormalizeQuery(q string) (string, []string) {
 	return full, terms
 }
 
-func foldSearch(s string) string {
-	return strings.ToLower(norm.NFKC.String(s))
-}
-
-func isASCIIAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func kindPriority(kind string, hasQuery bool) int {
-	if !hasQuery {
-		return 0
-	}
-	switch kind {
-	case "school":
-		return 1
-	case "course":
-		return 2
-	case "teacher":
-		return 3
-	case "resource":
-		return 4
-	case "review":
-		return 5
-	default:
-		return 6
-	}
-}
-
-func rankBucket(d Document, normQ string, terms []string) int {
-	if normQ == "" {
-		return 0
-	}
-	lq := foldSearch(normQ)
-	title := foldSearch(d.Title)
-	code := foldSearch(d.Code)
-	eng := foldSearch(d.EnglishName)
-
-	if d.Target.Kind == "school" && isASCIIAllDigits(normQ) {
-		normCode := norm.NFKC.String(d.Code)
-		if d.Target.ID == normQ || normCode == normQ || (len(normQ) == 5 && ((len(d.Target.ID) == 10 && isASCIIAllDigits(d.Target.ID) && d.Target.ID[5:] == normQ) || (len(normCode) == 10 && isASCIIAllDigits(normCode) && normCode[5:] == normQ))) {
-			return 0
-		}
-	}
-	if title == lq || ((d.Target.Kind == "school" || d.Target.Kind == "course") && code != "" && code == lq) {
-		return 0
-	}
-	if d.Target.Kind == "course" {
-		if eng != "" && eng == lq {
-			return 0
-		}
-		for _, fc := range d.FormerCodes {
-			if foldSearch(fc) == lq {
-				return 0
-			}
-		}
-	}
-
-	if strings.HasPrefix(title, lq) || ((d.Target.Kind == "school" || d.Target.Kind == "course") && code != "" && strings.HasPrefix(code, lq)) || (d.Target.Kind == "course" && eng != "" && strings.HasPrefix(eng, lq)) {
-		return 1
-	}
-
-	allTitle := true
-	for _, t := range terms {
-		if !strings.Contains(title, foldSearch(t)) {
-			allTitle = false
-			break
-		}
-	}
-	if allTitle {
-		return 2
-	}
-	if d.Target.Kind == "course" && eng != "" {
-		allEng := true
-		for _, t := range terms {
-			if !strings.Contains(eng, foldSearch(t)) {
-				allEng = false
-				break
-			}
-		}
-		if allEng {
-			return 2
-		}
-	}
-	return 3
-}
-
-// SearchAfterToken encodes (rank_bucket, kind_priority, source, id) for keyset pagination.
-func SearchAfterToken(d Document, normQ string, terms []string) string {
-	return fmt.Sprintf("%d:%d:%s/%s", rankBucket(d, normQ, terms), kindPriority(d.Target.Kind, normQ != ""), d.Target.Source, d.Target.ID)
-}
-
-// ParseSearchAfter parses either "<bucket>:<kind_priority>:<source>/<id>" or direct "<source>/<id>".
+// ParseSearchAfter decodes the repository position for relevance order.
 func ParseSearchAfter(after string, hasQuery bool) (int, int, string, string, bool, error) {
 	if after == "" {
 		return 0, 0, "", "", false, nil
 	}
 	if !utf8.ValidString(after) || strings.ContainsRune(after, 0) {
 		return 0, 0, "", "", false, ErrInput
-	}
-	if !strings.Contains(strings.SplitN(after, "/", 2)[0], ":") {
-		src, id, ok := strings.Cut(after, "/")
-		if !ok || src == "" || id == "" || !searchText(id, 200) || (src != "catalog" && src != "reviews" && src != "resources") {
-			return 0, 0, "", "", false, ErrInput
-		}
-		return 0, 0, src, id, true, nil
 	}
 	parts := strings.SplitN(after, ":", 3)
 	if len(parts) != 3 {
@@ -807,10 +691,6 @@ func ParseSearchAfter(after string, hasQuery bool) (int, int, string, string, bo
 		return 0, 0, "", "", false, ErrInput
 	}
 	return bucket, kr, src, id, true, nil
-}
-
-func RecentAfterToken(d Document) string {
-	return fmt.Sprintf("recent:%d:%s/%s", d.At.UTC().UnixMicro(), d.Target.Source, d.Target.ID)
 }
 
 func ParseRecentAfter(after string) (time.Time, string, string, bool, error) {
