@@ -23,7 +23,7 @@ type rankedCandidate struct {
 
 func targetKey(t Target) string { return t.Source + "/" + t.ID }
 
-func (s *Service) accumulateActivity(scores map[Target]*rankedCandidate, d, live ActivitySnapshot) error {
+func accumulateActivity(scores map[Target]*rankedCandidate, d, live ActivitySnapshot, weights [4]float64) error {
 	if ValidateActivity(live) != nil || live.Source != d.Source || live.ID != d.ID || live.Target != d.Target || live.Day != d.Day {
 		return ErrUnavailable
 	}
@@ -40,13 +40,13 @@ func (s *Service) accumulateActivity(scores map[Target]*rankedCandidate, d, live
 	}
 	for i, name := range []string{"views", "reviews", "favorites", "interactions"} {
 		n := live.Metrics[name]
-		v.score += float64(n) * s.config.HeatWeights[i]
+		v.score += float64(n) * weights[i]
 		v.samples += n
 	}
 	return nil
 }
 
-func (s *Service) scanPopularActivities(ctx context.Context, user, kind string) (map[Target]*rankedCandidate, error) {
+func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, weights [4]float64) (map[Target]*rankedCandidate, error) {
 	startTime := time.Now()
 	scores := map[Target]*rankedCandidate{}
 	disabled := map[string]bool{}
@@ -121,7 +121,7 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string) 
 						if !ok {
 							continue
 						}
-						if e := s.accumulateActivity(scores, d, live); e != nil {
+						if e := accumulateActivity(scores, d, live, weights); e != nil {
 							return nil, e
 						}
 					}
@@ -145,7 +145,7 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string) 
 				if !ok {
 					continue
 				}
-				if e := s.accumulateActivity(scores, d, live); e != nil {
+				if e := accumulateActivity(scores, d, live, weights); e != nil {
 					return nil, e
 				}
 			}
@@ -159,21 +159,23 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string) 
 
 // First-page scores fix the order. Subsequent pages only resolve current readable metadata.
 func (s *Service) rankedTargets(ctx context.Context, user, kind string) ([]Target, error) {
-	minimum := s.config.MinimumHeatSamples
-	if resolve := s.config.ResolveMinimumHeatSamples; resolve != nil {
-		var err error
-		minimum, err = resolve(ctx)
-		if err != nil || minimum < 1 {
-			return nil, upstreamError(ctx)
-		}
+	policy := RankingPolicy{Weights: s.config.HeatWeights, MinimumSamples: s.config.MinimumHeatSamples}
+	var err error
+	if resolve := s.config.ResolveRankingPolicy; resolve != nil {
+		policy, err = resolve(ctx)
+	} else if resolve := s.config.ResolveMinimumHeatSamples; resolve != nil {
+		policy.MinimumSamples, err = resolve(ctx)
 	}
-	scores, err := s.scanPopularActivities(ctx, user, kind)
+	if err != nil || !policy.valid() {
+		return nil, upstreamError(ctx)
+	}
+	scores, err := s.scanPopularActivities(ctx, user, kind, policy.Weights)
 	if err != nil {
 		return nil, err
 	}
 	candidates := make([]rankedCandidate, 0, len(scores))
 	for _, v := range scores {
-		if v.samples >= int64(minimum) {
+		if v.samples >= int64(policy.MinimumSamples) {
 			candidates = append(candidates, *v)
 		}
 	}
