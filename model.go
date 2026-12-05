@@ -148,11 +148,11 @@ type BatchActivitySource interface {
 type Config struct {
 	QueryTimeout   time.Duration
 	RebuildTimeout time.Duration
-	// HeatWindow is expressed in 24-hour units. Fractional units round up to a whole Beijing calendar day.
+	// HeatWindow sets the deployed rebuild range in 24-hour units. Fractional units round up to a whole Beijing calendar day.
 	HeatWindow         time.Duration
 	HeatWeights        [4]float64
 	MinimumHeatSamples int
-	// ResolveRankingPolicy reads the weights and threshold together for a new ranking.
+	// ResolveRankingPolicy reads the weights, threshold and display window together for a new ranking.
 	ResolveRankingPolicy func(context.Context) (RankingPolicy, error)
 	// ResolveMinimumHeatSamples reads the current shared threshold for a new ranking.
 	ResolveMinimumHeatSamples func(context.Context) (int, error)
@@ -165,6 +165,8 @@ type RankingPolicy struct {
 	// Weights are ordered as views, reviews, favorites, and interactions.
 	Weights        [4]float64
 	MinimumSamples int
+	// WindowDays is the display window. Zero uses the deployed rebuild range.
+	WindowDays int
 }
 
 // Observation records sanitized runtime diagnostics, never raw query text or user identifiers.

@@ -482,6 +482,14 @@ func (r *Repository) ActivityBackfillRequired(ctx context.Context) (bool, error)
 	return pending, safe(err)
 }
 
+func (r *Repository) VerifiedActivityWindow(ctx context.Context, from, to time.Time) (bool, error) {
+	var verified bool
+	err := r.DB.QueryRowContext(ctx, `SELECT COALESCE(ready AND activity_calendar=$1 AND rebuilt_at IS NOT NULL
+		AND activity_from<=$2::date AND activity_to>=$3::date, false) FROM search.state WHERE id`,
+		activityday.Zone, activityday.Date(from), activityday.Date(to)).Scan(&verified)
+	return verified, safe(err)
+}
+
 func (r *Repository) RebuildWindowAt(ctx context.Context, rebuiltAt, from, to time.Time, load func(func([]s.Document) error, func([]s.ActivitySnapshot) error) error) error {
 	tx, e := r.DB.BeginTx(ctx, nil)
 	if e != nil {
@@ -513,11 +521,9 @@ func (r *Repository) RebuildWindowAt(ctx context.Context, rebuiltAt, from, to ti
 	if e != nil {
 		return safe(e)
 	}
-	if rebuiltAt.IsZero() {
-		_, e = tx.ExecContext(ctx, "UPDATE search.state SET ready=true, rebuilt_at=now() WHERE id")
-	} else {
-		_, e = tx.ExecContext(ctx, "UPDATE search.state SET ready=true, rebuilt_at=$1, activity_from=NULLIF($2,'')::date, activity_to=NULLIF($3,'')::date WHERE id", rebuiltAt.UTC(), firstDay, afterLastDay)
-	}
+	recordedAt := sql.NullTime{Time: rebuiltAt.UTC(), Valid: !rebuiltAt.IsZero()}
+	_, e = tx.ExecContext(ctx, `UPDATE search.state SET ready=true, rebuilt_at=COALESCE($1::timestamptz,now()),
+		activity_from=NULLIF($2,'')::date, activity_to=NULLIF($3,'')::date WHERE id`, recordedAt, firstDay, afterLastDay)
 	if e != nil {
 		return safe(e)
 	}
