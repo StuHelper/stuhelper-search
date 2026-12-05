@@ -46,11 +46,11 @@ func accumulateActivity(scores map[Target]*rankedCandidate, d, live ActivitySnap
 	return nil
 }
 
-func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, weights [4]float64) (map[Target]*rankedCandidate, error) {
+func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, at time.Time, policy RankingPolicy) (map[Target]*rankedCandidate, error) {
 	startTime := time.Now()
 	scores := map[Target]*rankedCandidate{}
 	disabled := map[string]bool{}
-	from, to := activityday.Window(s.config.Now(), s.windowDays)
+	from, to := activityday.Window(at, policy.WindowDays)
 	f := ActivityFilter{Kind: kind, From: from, To: to, Limit: 500, AfterDay: activityday.Date(from)}
 	batchSrc, hasBatch := s.sources.(BatchActivitySource)
 	scanned := 0
@@ -121,7 +121,7 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, 
 						if !ok {
 							continue
 						}
-						if e := accumulateActivity(scores, d, live, weights); e != nil {
+						if e := accumulateActivity(scores, d, live, policy.Weights); e != nil {
 							return nil, e
 						}
 					}
@@ -145,7 +145,7 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, 
 				if !ok {
 					continue
 				}
-				if e := accumulateActivity(scores, d, live, weights); e != nil {
+				if e := accumulateActivity(scores, d, live, policy.Weights); e != nil {
 					return nil, e
 				}
 			}
@@ -157,8 +157,7 @@ func (s *Service) scanPopularActivities(ctx context.Context, user, kind string, 
 	return scores, nil
 }
 
-// First-page scores fix the order. Subsequent pages only resolve current readable metadata.
-func (s *Service) rankedTargets(ctx context.Context, user, kind string) ([]Target, error) {
+func (s *Service) currentRankingPolicy(ctx context.Context) (RankingPolicy, error) {
 	policy := RankingPolicy{Weights: s.config.HeatWeights, MinimumSamples: s.config.MinimumHeatSamples}
 	var err error
 	if resolve := s.config.ResolveRankingPolicy; resolve != nil {
@@ -166,10 +165,18 @@ func (s *Service) rankedTargets(ctx context.Context, user, kind string) ([]Targe
 	} else if resolve := s.config.ResolveMinimumHeatSamples; resolve != nil {
 		policy.MinimumSamples, err = resolve(ctx)
 	}
-	if err != nil || !policy.valid() {
-		return nil, upstreamError(ctx)
+	if policy.WindowDays == 0 {
+		policy.WindowDays = s.windowDays
 	}
-	scores, err := s.scanPopularActivities(ctx, user, kind, policy.Weights)
+	if err != nil || !policy.valid() || policy.WindowDays < 1 || policy.WindowDays > s.windowDays {
+		return RankingPolicy{}, upstreamError(ctx)
+	}
+	return policy, nil
+}
+
+// First-page scores fix the order. Subsequent pages only resolve current readable metadata.
+func (s *Service) rankedTargets(ctx context.Context, user, kind string, at time.Time, policy RankingPolicy) ([]Target, error) {
+	scores, err := s.scanPopularActivities(ctx, user, kind, at, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +263,12 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 	var snapshot string
 	offset := 0
 	if after == "" {
-		targets, err = s.rankedTargets(ctx, user, p.Kind)
+		var policy RankingPolicy
+		policy, err = s.currentRankingPolicy(ctx)
+		if err == nil {
+			out.WindowDays = policy.WindowDays
+			targets, err = s.rankedTargets(ctx, user, p.Kind, s.config.Now(), policy)
+		}
 	} else {
 		var position string
 		var ok bool
